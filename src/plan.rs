@@ -54,11 +54,38 @@ pub fn ordered_jobs(pipeline: &Pipeline) -> Result<Vec<&str>, String> {
         }
     }
 
-    if !pending.is_empty() {
-        return Err("dependency cycle detected".to_string());
+    if let Some((&start, _)) = pending.first_key_value() {
+        let path = cycle_path(pipeline, &pending, start);
+        return Err(format!("dependency cycle: {}", path.join(" -> ")));
     }
 
     Ok(order)
+}
+
+fn cycle_path<'a>(
+    pipeline: &'a Pipeline,
+    pending: &BTreeMap<&str, usize>,
+    mut name: &'a str,
+) -> Vec<&'a str> {
+    let mut path = Vec::new();
+    let mut positions = BTreeMap::new();
+
+    loop {
+        if let Some(&start) = positions.get(name) {
+            path.push(name);
+            return path[start..].to_vec();
+        }
+
+        positions.insert(name, path.len());
+        path.push(name);
+
+        name = pipeline.jobs[name]
+            .needs
+            .iter()
+            .map(String::as_str)
+            .find(|dependency| pending.contains_key(dependency))
+            .expect("pending job has an unresolved dependency");
+    }
 }
 
 #[cfg(test)]
@@ -79,5 +106,25 @@ mod tests {
         let pipeline = parse("jobs: {build: {needs: [test, lint]}, test: {}, lint: {}}").unwrap();
 
         assert_eq!(ordered_jobs(&pipeline).unwrap(), ["lint", "test", "build"]);
+    }
+
+    #[test]
+    fn reports_only_the_closed_cycle() {
+        let pipeline =
+            parse("jobs: {build: {needs: [test]}, test: {needs: [lint]}, lint: {needs: [test]}}")
+                .unwrap();
+
+        let error = ordered_jobs(&pipeline).unwrap_err();
+        assert_eq!(error, "dependency cycle: test -> lint -> test");
+    }
+
+    #[test]
+    fn reports_a_job_that_needs_itself() {
+        let pipeline = parse("jobs: {test: {needs: [test]}}").unwrap();
+
+        assert_eq!(
+            ordered_jobs(&pipeline).unwrap_err(),
+            "dependency cycle: test -> test"
+        );
     }
 }
