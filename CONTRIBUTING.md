@@ -22,6 +22,26 @@ git commit -m "fix(plan): reject unknown job dependencies"
 
 For a new file, stage it explicitly with a command such as `git add src/plan.rs`. Review the staged patch with `git diff --cached` before committing. [Git add](https://git-scm.com/docs/git-add) · [Git commit](https://git-scm.com/docs/git-commit)
 
+## Install the local commit message hook
+
+Install Cocogitto on macOS, then run the hook installer from the repository root:
+
+```sh
+brew install cocogitto
+cog install-hook commit-msg
+```
+
+The installer reads `cog.toml` and registers a local Git hook. Run it once per clone and again after changing the hook configuration. Keep `cog` on your `PATH` when committing, including when you use a Git GUI.
+
+Git runs `commit-msg` before recording a commit. If the hook rejects your message, correct it and run `git commit` again. To try the same validation without creating a commit, run these commands individually:
+
+```sh
+cog verify 'docs: explain the commit message hook'
+cog verify 'update docs'
+```
+
+The first message passes. The second fails because it lacks a Conventional Commit type and separator. [Cocogitto installation](https://formulae.brew.sh/formula/cocogitto) · [Managing Git hooks](https://docs.cocogitto.io/guide/git_hooks.html) · [Verifying commit messages](https://docs.cocogitto.io/guide/verify.html)
+
 ## Commit message format
 
 Start with the type, an optional scope in parentheses, and an optional `!` for a breaking change. Follow that with a colon, a space, and the description.
