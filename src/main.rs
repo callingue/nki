@@ -1,4 +1,5 @@
 mod config;
+mod plan;
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +32,8 @@ fn show_plan(file: &Path) -> Result<(), String> {
 
     let pipeline = config::parse(&input)
         .map_err(|error| format!("invalid pipeline in {}: {error}", file.display()))?;
+
+    plan::validate_dependencies(&pipeline)?;
 
     for (name, job) in &pipeline.jobs {
         if job.needs.is_empty() {
