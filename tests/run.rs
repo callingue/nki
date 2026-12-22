@@ -1,0 +1,37 @@
+use std::process::Command;
+
+#[test]
+fn rejects_a_later_invalid_job_before_connecting() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipeline = dir.path().join("nki.yaml");
+    let missing_socket = dir.path().join("engine.sock");
+
+    std::fs::write(
+        &pipeline,
+        r#"jobs:
+  hello:
+    image: docker.io/library/alpine:3.22
+    argv: [echo, hello]
+  done:
+    needs: [hello]
+    image: docker.io/library/alpine:3.22
+    argv: []
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_nki"))
+        .args(["run", "--file"])
+        .arg(&pipeline)
+        .arg("--socket")
+        .arg(&missing_socket)
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("job 'done': argv must start with a command"),
+        "{stderr}"
+    );
+}
