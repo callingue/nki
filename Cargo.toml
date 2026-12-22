@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-clap = { version = "4", features = ["derive"] }
+bollard = { version = "0.21.1", default-features = false, features = ["pipe"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_yaml_ng = "0.10"
 

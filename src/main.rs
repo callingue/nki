@@ -1,4 +1,5 @@
 mod config;
+mod engine;
 mod plan;
 
 use std::path::{Path, PathBuf};
@@ -18,11 +19,22 @@ enum Command {
         #[arg(long, default_value = "nki.yaml")]
         file: PathBuf,
     },
+    /// Check the connection to Docker or Podman.
+    EnginePing {
+        #[arg(long, env = "NKI_CONTAINER_SOCKET")]
+        socket: String,
+    },
 }
 
-fn main() -> Result<(), String> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), String> {
     match Cli::parse().command {
         Command::Plan { file } => show_plan(&file),
+        Command::EnginePing { socket } => {
+            engine::connect(&socket).await?;
+            println!("Connected to container engine at {socket}");
+            Ok(())
+        }
     }
 }
 
