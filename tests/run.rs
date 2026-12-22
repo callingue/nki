@@ -1,5 +1,7 @@
 use std::process::Command;
 
+use indoc::indoc;
+
 #[test]
 fn rejects_a_later_invalid_job_before_connecting() {
     let dir = tempfile::tempdir().unwrap();
@@ -8,15 +10,17 @@ fn rejects_a_later_invalid_job_before_connecting() {
 
     std::fs::write(
         &pipeline,
-        r#"jobs:
-  hello:
-    image: docker.io/library/alpine:3.22
-    argv: [echo, hello]
-  done:
-    needs: [hello]
-    image: docker.io/library/alpine:3.22
-    argv: []
-"#,
+        indoc! {"
+            jobs:
+              hello:
+                image: docker.io/library/alpine:3.22
+                argv: [echo, hello]
+              done:
+                needs: [hello]
+                image: docker.io/library/alpine:3.22
+                argv: []
+            "
+        },
     )
     .unwrap();
 
