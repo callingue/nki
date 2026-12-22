@@ -33,9 +33,11 @@ fn show_plan(file: &Path) -> Result<(), String> {
     let pipeline = config::parse(&input)
         .map_err(|error| format!("invalid pipeline in {}: {error}", file.display()))?;
 
-    plan::validate_dependencies(&pipeline)?;
+    let order = plan::ordered_jobs(&pipeline)?;
 
-    for (name, job) in &pipeline.jobs {
+    for name in order {
+        let job = &pipeline.jobs[name];
+
         if job.needs.is_empty() {
             println!("{name}");
         } else {
