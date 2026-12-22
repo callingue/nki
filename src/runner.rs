@@ -6,7 +6,8 @@ use bollard::container::LogOutput;
 use bollard::errors::Error;
 use bollard::models::ContainerCreateBody;
 use bollard::query_parameters::{
-    LogsOptionsBuilder, RemoveContainerOptionsBuilder, WaitContainerOptionsBuilder,
+    CreateImageOptionsBuilder, LogsOptionsBuilder, RemoveContainerOptionsBuilder,
+    WaitContainerOptionsBuilder,
 };
 use futures_util::StreamExt;
 
@@ -65,6 +66,8 @@ fn prepare_jobs(pipeline: &Pipeline) -> Result<Vec<ContainerJob<'_>>, String> {
 }
 
 async fn run_job(client: &Docker, job: &ContainerJob<'_>) -> Result<(), String> {
+    ensure_image(client, job.image).await?;
+
     let body = ContainerCreateBody {
         image: Some(job.image.to_owned()),
         entrypoint: Some(vec![job.program.to_owned()]),
@@ -130,4 +133,34 @@ async fn run_container(client: &Docker, id: &str) -> Result<(), String> {
     } else {
         Err(format!("container exited with code {code}"))
     }
+}
+
+async fn ensure_image(client: &Docker, image: &str) -> Result<(), String> {
+    match client.inspect_image(image).await {
+        Ok(_) => return Ok(()),
+        Err(Error::DockerResponseServerError {
+            status_code: 404, ..
+        }) => {}
+        Err(error) => return Err(format!("cannot inspect image '{image}': {error}")),
+    }
+
+    eprintln!("Pulling {image}");
+    let mut options = CreateImageOptionsBuilder::new().from_image(image);
+
+    let last_component = image.rsplit('/').next().unwrap_or(image);
+    if !image.contains('@') && !last_component.contains(':') {
+        options = options.tag("latest");
+    }
+
+    let mut pull = client.create_image(Some(options.build()), None, None);
+    while let Some(event) = pull.next().await {
+        event.map_err(|error| format!("cannot pull image '{image}': {error}"))?;
+    }
+
+    client
+        .inspect_image(image)
+        .await
+        .map_err(|error| format!("image '{image}' is unavailable after pull: {error}"))?;
+
+    Ok(())
 }
