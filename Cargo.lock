@@ -582,6 +582,7 @@ version = "0.1.0"
 dependencies = [
  "bollard",
  "clap",
+ "futures-util",
  "serde",
  "serde_yaml_ng",
  "tempfile",
