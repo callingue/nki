@@ -106,3 +106,31 @@ BREAKING CHANGE: Rename the top-level jobs key to tasks.
 | 2.1. Validate job references | `feat(plan): report unknown job dependencies` |
 | 2.2. Order jobs by dependency | `feat(plan): order jobs by dependency` |
 | 2.3. Report cycles | `feat(plan): report dependency cycle paths` |
+
+## Container engine smoke tests
+
+The engine smoke tests run NKI against a real Docker or Podman instance. They verify that tasks run in dependency order and that NKI skips a dependent task after its prerequisite fails. A regular `cargo test --locked` skips these tests so it can run on a machine without a container engine.
+
+From the repository root, set `NKI_CONTAINER_SOCKET` for the engine you want to test:
+
+- **Docker on macOS or Linux.** If the active Docker context uses a Unix socket, run `export NKI_CONTAINER_SOCKET="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"`. For a standard Linux installation, the socket is typically `/var/run/docker.sock`. Rootless Docker typically uses `$XDG_RUNTIME_DIR/docker.sock`. [Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/) · [Rootless Docker](https://docs.docker.com/engine/security/rootless/tips/)
+- **Podman on macOS.** With Podman Machine running, run `export NKI_CONTAINER_SOCKET="$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"`. Pass the machine name to `inspect` if you use a machine other than the default. [Podman Machine inspect](https://docs.podman.io/en/latest/markdown/podman-machine-inspect.1.html)
+- **Podman on Linux.** For rootless Podman, run `export NKI_CONTAINER_SOCKET="$XDG_RUNTIME_DIR/podman/podman.sock"`. The Podman API socket must be active. On a systemd user session, you can start it with `systemctl --user start podman.socket`. A rootful Podman service typically uses `/run/podman/podman.sock`. [Podman system service](https://docs.podman.io/en/stable/markdown/podman-system-service.1.html)
+
+```sh
+cargo run --locked -- engine-ping
+cargo test --locked --test engine_smoke -- --ignored
+```
+
+The expected result is `2 passed`. If `engine-ping` fails, check the socket and whether the engine is running. If the ping succeeds but a test fails, read the test's error output. The tests use Alpine, so the first run may need to pull the image.
+
+### Compatibility results
+
+Record the **server** version from `docker version` or `podman version`. The OS column refers to the host running NKI. Mark a row as `Passed` only after both tests pass.
+
+| OS | Engine | Engine version | Result | Notes |
+| --- | --- | --- | --- | --- |
+| macOS | Docker | — | Not tested | Smoke test results pending |
+| macOS | Podman | — | Not tested | Smoke test results pending |
+| Linux | Docker | — | Not tested | Smoke test results pending |
+| Linux | Podman | — | Not tested | Smoke test results pending |
