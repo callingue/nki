@@ -14,11 +14,19 @@ pub struct Job {
     pub needs: Vec<String>,
     pub image: Option<String>,
     #[serde(default)]
-    pub argv: Vec<String>,
+    pub script: Vec<String>,
+    #[serde(default, rename = "argv", deserialize_with = "reject_argv")]
+    _legacy_argv: (),
 }
 
 pub fn parse(input: &str) -> Result<Pipeline, serde_yaml_ng::Error> {
     serde_yaml_ng::from_str(input)
+}
+
+fn reject_argv<'de, D: serde::Deserializer<'de>>(_value: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "replace `argv` with `script`, a list of shell commands",
+    ))
 }
 
 #[cfg(test)]
@@ -55,7 +63,17 @@ mod tests {
     }
 
     #[test]
-    fn reads_container_command() {
+    fn rejects_legacy_argv_with_migration_hint() {
+        let error = parse("jobs: {hello: {argv: [echo, hello]}}").unwrap_err();
+
+        assert!(
+            error.to_string().contains("replace `argv` with `script`"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn reads_container_script() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nki.yaml");
 
@@ -65,7 +83,7 @@ mod tests {
     jobs:
       hello:
         image: alpine:3.22
-        argv: [echo, hello from NKI]
+        script: [echo hello from NKI, echo done]
     ",
         )
         .unwrap();
@@ -75,6 +93,6 @@ mod tests {
         let job = &pipeline.jobs["hello"];
 
         assert_eq!(job.image.as_deref(), Some("alpine:3.22"));
-        assert_eq!(job.argv, ["echo", "hello from NKI"]);
+        assert_eq!(job.script, ["echo hello from NKI", "echo done"]);
     }
 }

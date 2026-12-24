@@ -1,5 +1,11 @@
 jobs:
-  lint: {}
-  test: {}
-  build:
-    needs: [lint, test]
+  hello:
+    image: docker.io/library/alpine:3.22
+    script:
+      - export GREETING='hello from NKI'
+      - echo "$GREETING"
+  done:
+    needs: [hello]
+    image: docker.io/library/alpine:3.22
+    script:
+      - echo pipeline complete

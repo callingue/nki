@@ -14,11 +14,11 @@ fn rejects_a_later_invalid_job_before_connecting() {
             jobs:
               hello:
                 image: docker.io/library/alpine:3.22
-                argv: [echo, hello]
+                script: [echo hello]
               done:
                 needs: [hello]
                 image: docker.io/library/alpine:3.22
-                argv: []
+                script: []
             "
         },
     )
@@ -35,7 +35,7 @@ fn rejects_a_later_invalid_job_before_connecting() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("job 'done': argv must start with a command"),
+        stderr.contains("job 'done': script must contain a command"),
         "{stderr}"
     );
 }

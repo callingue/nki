@@ -86,7 +86,7 @@ fn run_loads_nki_yml_without_file_flag() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("nki.yml"),
-        "jobs:\n  from-yml:\n    image: alpine\n    argv: []\n",
+        "jobs:\n  from-yml:\n    image: alpine\n    script: []\n",
     )
     .unwrap();
 
@@ -96,5 +96,5 @@ fn run_loads_nki_yml_without_file_flag() {
         .output()
         .unwrap();
 
-    assert_error(output, "job 'from-yml': argv must start with a command");
+    assert_error(output, "job 'from-yml': script must contain a command");
 }

@@ -16,8 +16,7 @@ use crate::{config::Pipeline, engine, plan};
 struct ContainerJob<'a> {
     name: &'a str,
     image: &'a str,
-    program: &'a str,
-    args: &'a [String],
+    script: String,
 }
 
 pub async fn run(pipeline: &Pipeline, socket: &str) -> Result<(), String> {
@@ -48,17 +47,15 @@ fn prepare_jobs(pipeline: &Pipeline) -> Result<Vec<ContainerJob<'_>>, String> {
             .filter(|image| !image.trim().is_empty())
             .ok_or_else(|| format!("job '{name}': image is required"))?;
 
-        let (program, args) = job
-            .argv
-            .split_first()
-            .filter(|(program, _)| !program.trim().is_empty())
-            .ok_or_else(|| format!("job '{name}': argv must start with a command"))?;
+        let script = job.script.join("\n");
+        if script.trim().is_empty() {
+            return Err(format!("job '{name}': script must contain a command"));
+        }
 
         jobs.push(ContainerJob {
             name,
             image,
-            program,
-            args,
+            script,
         });
     }
 
@@ -70,8 +67,8 @@ async fn run_job(client: &Docker, job: &ContainerJob<'_>) -> Result<(), String> 
 
     let body = ContainerCreateBody {
         image: Some(job.image.to_owned()),
-        entrypoint: Some(vec![job.program.to_owned()]),
-        cmd: Some(job.args.to_vec()),
+        entrypoint: Some(vec!["/bin/sh".to_owned()]),
+        cmd: Some(vec!["-e".to_owned(), "-c".to_owned(), job.script.clone()]),
         ..Default::default()
     };
 

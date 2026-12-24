@@ -17,11 +17,13 @@ fn engine_smoke() {
             jobs:
               z-first:
                 image: docker.io/library/alpine:3.22
-                argv: [echo, z-first]
+                script:
+                  - export NKI_SMOKE_MARKER=z-first
+                  - echo $NKI_SMOKE_MARKER
               a-second:
                 needs: [z-first]
                 image: docker.io/library/alpine:3.22
-                argv: [echo, a-second]
+                script: [echo a-second]
         "},
     )
     .unwrap();
@@ -73,11 +75,14 @@ fn skips_dependent_job_when_container_fails() {
             jobs:
               z-fail:
                 image: docker.io/library/alpine:3.22
-                argv: [sh, -c, 'echo first-task-failed >&2; exit 7']
+                script:
+                  - 'echo first-task-failed >&2'
+                  - 'false'
+                  - echo same-job-continued
               a-after:
                 needs: [z-fail]
                 image: docker.io/library/alpine:3.22
-                argv: [echo, dependent-task-run]
+                script: [echo dependent-task-run]
         "},
     )
     .unwrap();
@@ -92,7 +97,7 @@ fn skips_dependent_job_when_container_fails() {
 
     assert!(
         !output.status.success(),
-        "nki run succeded ({}):\n{}",
+        "nki run succeeded ({}):\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
@@ -100,11 +105,16 @@ fn skips_dependent_job_when_container_fails() {
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert!(
-        stderr.contains("job 'z-fail': container exited with code 7"),
-        "expected z-fail to exit with code 7, got:\n{stderr}"
+        stderr.contains("job 'z-fail': container exited with code 1"),
+        "expected z-fail to exit with code 1, got:\n{stderr}"
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        !stdout.lines().any(|line| line == "same-job-continued"),
+        "z-fail continued after a failed command:\n{stdout}"
+    );
 
     assert!(
         !stdout.lines().any(|line| line == "dependent-task-run"),
