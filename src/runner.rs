@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ struct ContainerJob<'a> {
     image: &'a str,
     entrypoint: Option<&'a [String]>,
     script: Option<String>,
+    env: Vec<String>,
 }
 
 pub async fn run(pipeline: &Pipeline, socket: &str) -> Result<(), String> {
@@ -76,11 +78,26 @@ fn prepare_jobs(pipeline: &Pipeline) -> Result<Vec<ContainerJob<'_>>, String> {
             return Err(format!("job '{name}': script must contain a command"));
         }
 
+        let variables: BTreeMap<_, _> = pipeline.variables.iter().chain(&job.variables).collect();
+        let mut env = Vec::with_capacity(variables.len());
+        for (key, value) in variables {
+            if key.is_empty() || key.contains(['=', '\0']) {
+                return Err(format!("job '{name}': invalid variable name {key:?}"));
+            }
+            if value.contains('\0') {
+                return Err(format!(
+                    "job '{name}': variable {key:?} contains a NUL byte"
+                ));
+            }
+            env.push(format!("{key}={value}"));
+        }
+
         jobs.push(ContainerJob {
             name,
             image,
             entrypoint,
             script,
+            env,
         });
     }
 
@@ -114,6 +131,7 @@ async fn run_job(client: &Docker, job: &ContainerJob<'_>) -> Result<(), String> 
 fn container_body(job: &ContainerJob<'_>) -> ContainerCreateBody {
     ContainerCreateBody {
         image: Some(job.image.to_owned()),
+        env: (!job.env.is_empty()).then(|| job.env.clone()),
         entrypoint: job.entrypoint.map(|entrypoint| entrypoint.to_vec()),
         cmd: job.script.as_ref().map(|script| {
             vec![
@@ -237,5 +255,50 @@ mod tests {
 
         assert!(body.entrypoint.is_none());
         assert!(body.cmd.is_none());
+        assert!(body.env.is_none());
+    }
+
+    #[test]
+    fn job_variables_override_pipeline_defaults_only_for_that_job() {
+        let pipeline = config::parse(
+            r#"
+variables:
+  APP_ENV: staging
+  COMMON: "a value=with spaces"
+jobs:
+  override:
+    image: alpine
+    variables:
+      APP_ENV: production
+      JOB_ONLY: ""
+  plain:
+    image: alpine
+"#,
+        )
+        .unwrap();
+        let jobs = prepare_jobs(&pipeline).unwrap();
+
+        assert_eq!(
+            container_body(&jobs[0]).env.unwrap(),
+            [
+                "APP_ENV=production",
+                "COMMON=a value=with spaces",
+                "JOB_ONLY="
+            ]
+        );
+        assert_eq!(
+            container_body(&jobs[1]).env.unwrap(),
+            ["APP_ENV=staging", "COMMON=a value=with spaces"]
+        );
+    }
+
+    #[test]
+    fn rejects_variable_names_containing_the_environment_separator() {
+        let pipeline =
+            config::parse("variables: {APP=ENV: staging}\njobs: {check: {image: alpine}}").unwrap();
+
+        let error = prepare_jobs(&pipeline).err().unwrap();
+
+        assert!(error.contains("invalid variable name"), "{error}");
     }
 }

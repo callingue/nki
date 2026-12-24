@@ -1,11 +1,15 @@
+variables:
+  GREETING: hello from NKI
+
 jobs:
   hello:
     image: docker.io/library/alpine:3.22
     script:
-      - export GREETING='hello from NKI'
       - echo "$GREETING"
   done:
     needs: [hello]
     image: docker.io/library/alpine:3.22
+    variables:
+      GREETING: pipeline complete
     script:
-      - echo pipeline complete
+      - echo "$GREETING"

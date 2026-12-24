@@ -4,12 +4,16 @@ use std::collections::BTreeMap;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pipeline {
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
     pub jobs: BTreeMap<String, Job>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
     #[serde(default)]
     pub needs: Vec<String>,
     pub image: Option<JobImage>,

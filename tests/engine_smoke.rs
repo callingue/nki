@@ -13,18 +13,25 @@ fn engine_smoke() {
 
     std::fs::write(
         &pipeline,
-        indoc! {"
+        indoc! {r#"
+            variables:
+              NKI_SMOKE_MARKER: z-first
+              NKI_SMOKE_SHARED: "a value=with spaces"
             jobs:
               z-first:
                 image: docker.io/library/alpine:3.22
                 script:
-                  - export NKI_SMOKE_MARKER=z-first
-                  - echo $NKI_SMOKE_MARKER
+                  - export NKI_EXPORTED_MARKER="$NKI_SMOKE_MARKER"
+                  - echo "$NKI_EXPORTED_MARKER"
               a-second:
                 needs: [z-first]
                 image: docker.io/library/alpine:3.22
-                script: [echo a-second]
-        "},
+                variables:
+                  NKI_SMOKE_MARKER: a-second
+                script:
+                  - test "$NKI_SMOKE_SHARED" = "a value=with spaces"
+                  - echo "$NKI_SMOKE_MARKER"
+        "#},
     )
     .unwrap();
 
