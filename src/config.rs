@@ -12,11 +12,24 @@ pub struct Pipeline {
 pub struct Job {
     #[serde(default)]
     pub needs: Vec<String>,
-    pub image: Option<String>,
-    #[serde(default)]
-    pub script: Vec<String>,
+    pub image: Option<JobImage>,
+    pub script: Option<Vec<String>>,
     #[serde(default, rename = "argv", deserialize_with = "reject_argv")]
     _legacy_argv: (),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum JobImage {
+    Name(String),
+    Options(JobImageOptions),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobImageOptions {
+    pub name: String,
+    pub entrypoint: Option<Vec<String>>,
 }
 
 pub fn parse(input: &str) -> Result<Pipeline, serde_yaml_ng::Error> {
@@ -31,7 +44,7 @@ fn reject_argv<'de, D: serde::Deserializer<'de>>(_value: D) -> Result<(), D::Err
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{JobImage, parse};
 
     #[test]
     fn reads_job_dependencies() {
@@ -54,6 +67,7 @@ mod tests {
         let pipeline = parse(&input).unwrap();
 
         assert!(pipeline.jobs["lint"].needs.is_empty());
+        assert!(pipeline.jobs["lint"].script.is_none());
         assert_eq!(pipeline.jobs["build"].needs, ["lint", "test"]);
     }
 
@@ -70,6 +84,19 @@ mod tests {
             error.to_string().contains("replace `argv` with `script`"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn reads_image_entrypoint_override() {
+        let pipeline =
+            parse(r#"jobs: {hello: {image: {name: alpine:3.22, entrypoint: [""]}}}"#).unwrap();
+        let image = pipeline.jobs["hello"].image.as_ref().unwrap();
+        let JobImage::Options(image) = image else {
+            panic!("expected image options");
+        };
+
+        assert_eq!(image.name, "alpine:3.22");
+        assert_eq!(image.entrypoint.as_deref().unwrap(), [""]);
     }
 
     #[test]
@@ -92,7 +119,13 @@ mod tests {
         let pipeline = parse(&input).unwrap();
         let job = &pipeline.jobs["hello"];
 
-        assert_eq!(job.image.as_deref(), Some("alpine:3.22"));
-        assert_eq!(job.script, ["echo hello from NKI", "echo done"]);
+        assert!(matches!(
+            job.image.as_ref(),
+            Some(JobImage::Name(name)) if name.as_str() == "alpine:3.22"
+        ));
+        assert_eq!(
+            job.script.as_deref().unwrap(),
+            ["echo hello from NKI", "echo done"]
+        );
     }
 }

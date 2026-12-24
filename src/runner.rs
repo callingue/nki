@@ -11,12 +11,27 @@ use bollard::query_parameters::{
 };
 use futures_util::StreamExt;
 
-use crate::{config::Pipeline, engine, plan};
+use crate::{
+    config::{JobImage, Pipeline},
+    engine, plan,
+};
+
+const SCRIPT_LAUNCHER: &str = r#"
+for shell in /usr/local/bin/bash /usr/bin/bash /bin/bash /usr/local/bin/sh /usr/bin/sh /bin/sh /busybox/sh; do
+    if [ -x "$shell" ]; then
+        printf '%s\n' "$1" | "$shell" -e
+        exit "$?"
+    fi
+done
+echo 'no supported shell was found in the image' >&2
+exit 127
+"#;
 
 struct ContainerJob<'a> {
     name: &'a str,
     image: &'a str,
-    script: String,
+    entrypoint: Option<&'a [String]>,
+    script: Option<String>,
 }
 
 pub async fn run(pipeline: &Pipeline, socket: &str) -> Result<(), String> {
@@ -41,20 +56,30 @@ fn prepare_jobs(pipeline: &Pipeline) -> Result<Vec<ContainerJob<'_>>, String> {
     for name in plan::ordered_jobs(pipeline)? {
         let job = &pipeline.jobs[name];
 
-        let image = job
+        let (image, entrypoint) = job
             .image
-            .as_deref()
-            .filter(|image| !image.trim().is_empty())
+            .as_ref()
+            .map(|image| match image {
+                JobImage::Name(name) => (name.as_str(), None),
+                JobImage::Options(options) => {
+                    (options.name.as_str(), options.entrypoint.as_deref())
+                }
+            })
+            .filter(|(name, _)| !name.trim().is_empty())
             .ok_or_else(|| format!("job '{name}': image is required"))?;
 
-        let script = job.script.join("\n");
-        if script.trim().is_empty() {
+        let script = job.script.as_ref().map(|lines| lines.join("\n"));
+        if script
+            .as_deref()
+            .is_some_and(|script| script.trim().is_empty())
+        {
             return Err(format!("job '{name}': script must contain a command"));
         }
 
         jobs.push(ContainerJob {
             name,
             image,
+            entrypoint,
             script,
         });
     }
@@ -64,13 +89,7 @@ fn prepare_jobs(pipeline: &Pipeline) -> Result<Vec<ContainerJob<'_>>, String> {
 
 async fn run_job(client: &Docker, job: &ContainerJob<'_>) -> Result<(), String> {
     ensure_image(client, job.image).await?;
-
-    let body = ContainerCreateBody {
-        image: Some(job.image.to_owned()),
-        entrypoint: Some(vec!["/bin/sh".to_owned()]),
-        cmd: Some(vec!["-e".to_owned(), "-c".to_owned(), job.script.clone()]),
-        ..Default::default()
-    };
+    let body = container_body(job);
 
     let id = client
         .create_container(None, body)
@@ -89,6 +108,23 @@ async fn run_job(client: &Docker, job: &ContainerJob<'_>) -> Result<(), String> 
         (result, Ok(())) => result,
         (Ok(()), Err(error)) => Err(format!("cannot remove container {id}: {error}")),
         (Err(run), Err(cleanup)) => Err(format!("{run}; cannot remove container {id}: {cleanup}")),
+    }
+}
+
+fn container_body(job: &ContainerJob<'_>) -> ContainerCreateBody {
+    ContainerCreateBody {
+        image: Some(job.image.to_owned()),
+        entrypoint: job.entrypoint.map(|entrypoint| entrypoint.to_vec()),
+        cmd: job.script.as_ref().map(|script| {
+            vec![
+                "sh".to_owned(),
+                "-c".to_owned(),
+                SCRIPT_LAUNCHER.to_owned(),
+                "nki-job".to_owned(),
+                script.clone(),
+            ]
+        }),
+        ..Default::default()
     }
 }
 
@@ -160,4 +196,46 @@ async fn ensure_image(client: &Docker, image: &str) -> Result<(), String> {
         .map_err(|error| format!("image '{image}' is unavailable after pull: {error}"))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config;
+
+    #[test]
+    fn script_replaces_cmd_and_inherits_entrypoint() {
+        let pipeline = config::parse("jobs: {job: {image: alpine, script: [echo ready]}}").unwrap();
+        let jobs = prepare_jobs(&pipeline).unwrap();
+        let body = container_body(&jobs[0]);
+
+        assert!(body.entrypoint.is_none());
+        assert_eq!(
+            body.cmd.unwrap(),
+            ["sh", "-c", SCRIPT_LAUNCHER, "nki-job", "echo ready"]
+        );
+    }
+
+    #[test]
+    fn script_can_explicitly_reset_image_entrypoint() {
+        let pipeline = config::parse(
+            r#"jobs: {job: {image: {name: alpine, entrypoint: [""]}, script: [echo ready]}}"#,
+        )
+        .unwrap();
+        let jobs = prepare_jobs(&pipeline).unwrap();
+        let body = container_body(&jobs[0]);
+
+        assert_eq!(body.entrypoint.unwrap(), [""]);
+        assert!(body.cmd.is_some());
+    }
+
+    #[test]
+    fn leaves_entrypoint_and_cmd_to_the_engine_without_a_script() {
+        let pipeline = config::parse("jobs: {job: {image: alpine}}").unwrap();
+        let jobs = prepare_jobs(&pipeline).unwrap();
+        let body = container_body(&jobs[0]);
+
+        assert!(body.entrypoint.is_none());
+        assert!(body.cmd.is_none());
+    }
 }
