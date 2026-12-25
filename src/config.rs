@@ -17,6 +17,7 @@ pub struct Job {
     #[serde(default)]
     pub needs: Vec<String>,
     pub image: Option<JobImage>,
+    #[serde(default, deserialize_with = "deserialize_script")]
     pub script: Option<Vec<String>>,
     #[serde(default, rename = "argv", deserialize_with = "reject_argv")]
     _legacy_argv: (),
@@ -38,6 +39,24 @@ pub struct JobImageOptions {
 
 pub fn parse(input: &str) -> Result<Pipeline, serde_yaml_ng::Error> {
     serde_yaml_ng::from_str(input)
+}
+
+fn deserialize_script<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Script {
+        Inline(String),
+        Commands(Vec<String>),
+    }
+
+    Ok(
+        Option::<Script>::deserialize(deserializer)?.map(|script| match script {
+            Script::Inline(text) => vec![text],
+            Script::Commands(commands) => commands,
+        }),
+    )
 }
 
 fn reject_argv<'de, D: serde::Deserializer<'de>>(_value: D) -> Result<(), D::Error> {
@@ -101,6 +120,24 @@ mod tests {
 
         assert_eq!(image.name, "alpine:3.22");
         assert_eq!(image.entrypoint.as_deref().unwrap(), [""]);
+    }
+
+    #[test]
+    fn reads_multiline_script_with_indentation() {
+        let pipeline = parse(indoc::indoc! {r#"
+            jobs:
+              check:
+                script: |
+                  for service in api worker; do
+                    echo "$service"
+                  done
+        "#})
+        .unwrap();
+
+        assert_eq!(
+            pipeline.jobs["check"].script.as_deref().unwrap(),
+            ["for service in api worker; do\n  echo \"$service\"\ndone\n"]
+        );
     }
 
     #[test]

@@ -20,9 +20,11 @@ fn engine_smoke() {
             jobs:
               z-first:
                 image: docker.io/library/alpine:3.22
-                script:
-                  - export NKI_EXPORTED_MARKER="$NKI_SMOKE_MARKER"
-                  - echo "$NKI_EXPORTED_MARKER"
+                script: |
+                  export NKI_EXPORTED_MARKER="$NKI_SMOKE_MARKER"
+                  if test -n "$NKI_EXPORTED_MARKER"; then
+                    echo "$NKI_EXPORTED_MARKER"
+                  fi
               a-second:
                 needs: [z-first]
                 image: docker.io/library/alpine:3.22
